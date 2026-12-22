@@ -1,0 +1,25 @@
+# Runs every test on each push. The shell tests compare with real bash, bc and zip.
+name: Tests
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the tools the tests compare with
+        run: sudo apt-get update -q && sudo apt-get install -y -q bc zip unzip
+      - name: Run tests
+        run: node --test test/*.test.js
