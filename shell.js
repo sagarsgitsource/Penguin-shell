@@ -185,7 +185,7 @@ function parse(s) {
     }
     list.push({ join, pipe });
     if (i < t.length) {
-      if (t[i].op === '&') throw new Fail('background jobs (&) are not available in this practice shell', 2);
+      if (t[i].op === '&') { list[list.length - 1].bg = true; t[i] = { op: ';' }; }
       if (!/^(;|&&|\|\|)$/.test(t[i].op)) bad();
       join = t[i++].op;
       while (join === ';' && t[i] && t[i].op === ';') i++;
@@ -230,7 +230,11 @@ function braces(w) {
 
 // ---------- the shell ----------
 class Shell {
-  constructor(files = {}, procs) {
+  constructor(files = {}, procs, sys) {
+    this.user = 'penguin';
+    this.host = 'floe';
+    this.stack = [];
+    this.sys = initSys(sys);
     this.root = dir();
     this.cwd = HOME;
     this.old = HOME;
@@ -241,9 +245,10 @@ class Shell {
     this.env = { HOME, USER: 'penguin', SHELL: '/bin/bash', PATH: '/usr/local/bin:/usr/bin:/bin', LANG: 'en_US.UTF-8' };
     this.exported = new Set(Object.keys(this.env));
     this.clock = 0;
-    for (const d of ['/bin', '/etc', '/tmp', '/usr/bin', '/var/log', '/dev', HOME]) this.mkdirs(d);
+    for (const d of ['/bin', '/etc', '/tmp', '/usr/bin', '/var/log', '/dev', '/root', HOME]) this.mkdirs(d);
     this.put('/etc/hostname', 'floe\n');
     this.put('/etc/passwd', 'root:x:0:0:root:/root:/bin/bash\npenguin:x:1000:1000:Penguin:/home/penguin:/bin/bash\n');
+    this.put('/etc/group', 'root:x:0:\npenguin:x:1000:\n');
     this.procs = procs || [{ pid: 1, user: 'root', cpu: 0, cmd: 'init' }, { pid: 212, user: 'penguin', cpu: 0.1, cmd: 'bash' }];
     for (const [p, v] of Object.entries(files)) {
       const abs = this.abs(p);
@@ -303,14 +308,19 @@ class Shell {
     const n = this.get(p);
     if (n) {
       if (n.t === 'd') throw new Fail(`${p}: Is a directory`);
-      if (!(n.m & 0o200)) throw new Fail(`${p}: Permission denied`);
+      if (!(n.m & 0o200) || this.locked(p)) throw new Fail(`${p}: Permission denied`);
       n.d = append ? n.d + d : d;
+      delete n.sz;
       n.at = ++this.clock;
       return;
     }
     this.add(p, file(d));
   }
+  // Only root may change system files.
+  locked(p) { return this.user !== 'root' && /^\/(etc|root|bin|usr|var)(\/|$)/.test(this.abs(p)); }
   add(p, node) {
+    if (this.locked(p)) throw new Fail(`${p}: Permission denied`);
+    if (this.user !== 'penguin') node.o = node.g = this.user;
     const par = this.get(dirOf(this.abs(p)));
     if (!par || (p.endsWith('/') && node.t === 'f')) throw new Fail(`${p}: No such file or directory`);
     if (par.t !== 'd') throw new Fail(`${p}: Not a directory`);
@@ -318,7 +328,7 @@ class Shell {
     par.c.set(base(this.abs(p)), node);
   }
   drop(p) { this.get(dirOf(this.abs(p))).c.delete(base(this.abs(p))); }
-  tilde(p) { return p === HOME ? '~' : p.startsWith(HOME + '/') ? '~' + p.slice(HOME.length) : p; }
+  tilde(p) { const h = this.env.HOME; return p === h ? '~' : p.startsWith(h + '/') ? '~' + p.slice(h.length) : p; }
 
   // ---- expansion ----
   capture(src) {
@@ -368,7 +378,9 @@ class Shell {
       return i + m[0].length;
     };
     let i = 0;
-    if (/^~(\/|$)/.test(w)) { lit(HOME); i = 1; }
+    if (/^~(\/|$)/.test(w)) { lit(this.env.HOME); i = 1; }
+    const set = /^\w+=(?=~(\/|$))/.exec(w);
+    if (set) { lit(set[0] + this.env.HOME); i = set[0].length + 1; }
     while (i < w.length) {
       const c = w[i];
       if (c === '\\') { lit(w[i + 1] ?? ''); i += 2; }
@@ -416,17 +428,19 @@ class Shell {
   // Returns {out, err, code, log:[[fd,text],...]} for one typed line.
   run(src) {
     const r = { out: '', err: '', code: 0, log: [] };
-    const emit = (fd, s) => { if (!s) return; r[fd === 1 ? 'out' : 'err'] += s; r.log.push([fd, s]); };
+    const emit = (fd, s) => { if (!s) return; if (this.sys.rec) this.sys.rec.text += s; r[fd === 1 ? 'out' : 'err'] += s; r.log.push([fd, s]); };
     this.termErr = s => emit(2, s);
     this.steps = 0;
     this.depth = 0;
+    this.lastLine = src.trim();
+    if (this.sys.rec) this.sys.rec.text += `${this.user}@${this.host}:${this.tilde(this.cwd)}$ ${src}\n`;
     r.code = this.runList(src, emit, true);
     return r;
   }
   runList(src, emit, tty) {
     if (++this.depth > 20) { this.depth--; emit(2, 'bash: too many nested commands\n'); return this.code = 1; }
     try {
-      for (const { join, pipe } of parse(src)) {
+      for (const { join, pipe, bg } of parse(src)) {
         if (join === '&&' && this.code) continue;
         if (join === '||' && !this.code) continue;
         let input = null;
@@ -436,6 +450,7 @@ class Shell {
           this.simple(c, input, (fd, s) => { if (fd === 1 && !last) next += s; else emit(fd, s); }, tty && last);
           input = next;
         });
+        if (bg) this.background(pipe, emit);
       }
     } catch (e) {
       if (!(e instanceof Fail)) { console.error(e); e = new Fail('this practice shell could not run that command'); }
@@ -445,13 +460,24 @@ class Shell {
     this.depth--;
     return this.code;
   }
+  // A command ended with &. Scripts and waits stay listed as running; anything else is already done.
+  background(pipe, emit) {
+    const cmd = pipe.map(c => [...c.words, ...c.re.map(r => r.join(' '))].join(' ')).join(' | '), j = this.sys.jobs;
+    const pid = Math.max(5000, ...this.procs.map(p => p.pid)) + 1, n = Math.max(0, ...j.map(k => k.n)) + 1;
+    emit(1, `[${n}] ${pid}\n`);
+    if (this.code || !/^(sleep|nohup|bash|sh|\S*\/)/.test(cmd)) return;
+    j.push({ n, pid, cmd, st: 'Running' });
+    this.procs.push({ pid, user: this.user, cpu: 0.2, cmd: cmd.replace(/^nohup /, '').replace(/ *[<>].*/, '') });
+  }
   simple(c, input, emit, tty) {
     if (++this.steps > 5000) throw new Fail('stopped: that ran too many commands');
-    const words = [...c.words], assign = [];
+    let words = [...c.words];
+    const assign = [];
     while (words.length && /^[A-Za-z_]\w*=/.test(words[0])) {
       const [n, v] = words.shift().split(/=(.*)/s);
       assign.push([n, this.expandWord(v, false).map(f => f.s).join('')]);
     }
+    for (const seen = new Set(); Object.hasOwn(this.sys.alias, words[0]) && !seen.has(words[0]);) { seen.add(words[0]); words = [...lex(this.sys.alias[words[0]]).map(t => t.w), ...words.slice(1)]; }
     const argv = words.flatMap(w => this.expand(w));
     const file = (p, app) => { if (!app) this.write(p, ''); else if (!this.get(p)) this.write(p, ''); return s => this.write(p, s, true); };
     let o = s => emit(1, s), e = s => emit(2, s);
@@ -532,9 +558,8 @@ class Shell {
 }
 
 const NOPE = Object.fromEntries([
-  ...['nano', 'vim', 'vi', 'emacs', 'less', 'more', 'top', 'htop'].map(n => [n, 'full-screen programs do not run in this practice shell' + (n === 'less' || n === 'more' ? '. Use cat, head or tail' : n.includes('top') ? '. Use ps aux' : '. Use echo with > or sed -i to change files')]),
-  ...['ssh', 'curl', 'wget', 'ping', 'scp'].map(n => [n, 'there is no network out here on the ice']),
-  ...['apt', 'apt-get', 'yum', 'dnf', 'pip', 'npm', 'git', 'docker', 'systemctl', 'python', 'python3'].map(n => [n, 'not installed in this practice shell']),
+  ...['emacs', 'htop'].map(n => [n, 'not available in this practice shell. Try ' + (n === 'htop' ? 'top' : 'nano or vi')]),
+  ...['pip', 'npm', 'git', 'docker', 'python', 'python3'].map(n => [n, 'not installed in this practice shell']),
 ]);
 
 // ---------- commands ----------
@@ -557,7 +582,7 @@ function walk(sh, p, fn, depth = 0) { // parents before children
   fn(p, n, depth);
   if (n && n.t === 'd') for (const k of [...n.c.keys()].sort(cmp)) walk(sh, join(p, k), fn, depth + 1);
 }
-const size = n => n.t === 'f' ? n.d.length : n.t === 'l' ? n.to.length : 4096;
+const size = n => n.t === 'f' ? n.sz ?? n.d.length : n.t === 'l' ? n.to.length : 4096;
 const clone = n => n.t === 'd' ? { ...n, c: new Map([...n.c].map(([k, v]) => [k, clone(v)])) } : { ...n };
 const into = (sh, src, dst) => sh.get(dst)?.t === 'd' ? join(dst, base(src)) : dst;
 
@@ -568,22 +593,7 @@ const CMDS = {
   clear: (a, x) => { x.sh.onclear?.(); },
   sleep: () => 0,
   pwd: (a, x) => { x.out(x.sh.cwd + '\n'); },
-  whoami: (a, x) => { x.out('penguin\n'); },
-  hostname: (a, x) => { x.out('floe\n'); },
-  id: (a, x) => { x.out('uid=1000(penguin) gid=1000(penguin) groups=1000(penguin)\n'); },
-  groups: (a, x) => { x.out('penguin\n'); },
-  uname: (a, x) => { x.out(a.includes('-a') ? 'Linux floe 6.8.0-ice x86_64 GNU/Linux\n' : a.includes('-r') ? '6.8.0-ice\n' : 'Linux\n'); },
   uptime: (a, x) => { x.out(' 09:41:00 up 42 days,  3:07,  1 user,  load average: 0.08, 0.03, 0.01\n'); },
-  sudo: (a, x) => { x.err('penguin is not in the sudoers file. This incident will be reported to the walrus.\n'); return 1; },
-  exit: (a, x) => { x.err('There is nowhere to go. It is ice in every direction.\n'); },
-  date(a, x) {
-    const d = new Date(), p = n => String(n).padStart(2, '0');
-    const D = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()], M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()];
-    const T = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-    const f = a.find(s => s[0] === '+');
-    const k = { Y: d.getFullYear(), m: p(d.getMonth() + 1), d: p(d.getDate()), H: p(d.getHours()), M: p(d.getMinutes()), S: p(d.getSeconds()), F: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, T, a: D, b: M, s: Math.floor(d / 1000), '%': '%' };
-    x.out((f ? f.slice(1).replace(/%(.)/g, (m, c) => k[c] ?? m) : `${D} ${M} ${d.getDate()} ${T} ${d.getFullYear()}`) + '\n');
-  },
   echo(a, x) {
     let n = false, e = false;
     while (/^-[neE]+$/.test(a[0] || '')) { if (a[0].includes('n')) n = true; if (a[0].includes('e')) e = true; a = a.slice(1); }
@@ -598,7 +608,7 @@ const CMDS = {
     x.out(o);
   },
   cd(a, x) {
-    const sh = x.sh, p = !a.length ? HOME : a[0] === '-' ? sh.old : a[0], n = sh.get(p);
+    const sh = x.sh, p = !a.length ? sh.env.HOME : a[0] === '-' ? sh.old : a[0], n = sh.get(p);
     if (a.length > 1) throw new Fail('too many arguments');
     if (!n) throw new Fail(`${p}: No such file or directory`);
     if (n.t !== 'd') throw new Fail(`${p}: Not a directory`);
@@ -615,7 +625,7 @@ const CMDS = {
       const t = new Date(2025, 5, 1, 9, 0 + n.at * 7), p = v => String(v).padStart(2, '0');
       const when = `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][t.getMonth()]} ${String(t.getDate()).padStart(2)} ${p(t.getHours())}:${p(t.getMinutes())}`;
       const links = n.t === 'd' ? 2 + [...n.c.values()].filter(c => c.t === 'd').length : 1;
-      return [modeStr(n), links, 'penguin', 'penguin', [(f.h ? human : String)(size(n))], when, name + s + (n.t === 'l' ? ' -> ' + n.to : '')];
+      return [modeStr(n), links, (n.o || 'penguin').padEnd(7), (n.g || 'penguin').padEnd(7), [(f.h ? human : String)(size(n))], when, name + s + (n.t === 'l' ? ' -> ' + n.to : '')];
     };
     const show = list => {
       list.sort((p, q) => (f.t ? q[1].at - p[1].at : 0) || (f.S ? size(q[1]) - size(p[1]) : 0) || cmp(p[0], q[0]));
@@ -757,7 +767,7 @@ const CMDS = {
     for (const p of ps) {
       const n = x.sh.get(p, false);
       if (!n) throw new Fail(`cannot statx '${p}': No such file or directory`);
-      const o = (n.m & 0o777).toString(8), k = { a: o, A: modeStr(n), s: size(n), n: p, U: 'penguin', G: 'penguin' };
+      const o = (n.m & 0o777).toString(8), k = { a: o, A: modeStr(n), s: size(n), n: p, U: n.o || 'penguin', G: n.g || 'penguin' };
       x.out(f.c ? f.c.replace(/%(.)/g, (m, c) => k[c] ?? m) + '\n' : `  File: ${p}\n  Size: ${size(n)}\nAccess: (0${o}/${modeStr(n)})  Uid: ( 1000/ penguin)\n`);
     }
   },
@@ -876,7 +886,6 @@ const CMDS = {
     };
     for (const p of ps) { if (!x.sh.get(p)) { x.err(`chmod: cannot access '${p}': No such file or directory\n`); x.code = 1; } else if (rec) walk(x.sh, p, (q, n) => n.t !== 'l' && set(n)); else set(x.sh.get(p)); }
   },
-  chown: () => { throw new Fail("changing ownership: Operation not permitted"); },
   find(a, x) { return find(a, x); },
   xargs(a, x) {
     let n = 0, I = null, z = false, i = 0;
@@ -908,7 +917,6 @@ const CMDS = {
     for (const p of ps.length ? ps : ['.']) { if (!x.sh.get(p, false)) { x.err(`du: cannot access '${p}': No such file or directory\n`); x.code = 1; } else go(p, 0); }
   },
   df: (a, x) => { x.out(a.includes('-h') ? 'Filesystem      Size  Used Avail Use% Mounted on\n/dev/ice1        40G   12G   28G  30% /\n' : 'Filesystem     1K-blocks     Used Available Use% Mounted on\n/dev/ice1       41943040 12582912  29360128  30% /\n'); },
-  free: (a, x) => { x.out('               total        used        free\nMem:            7900        2100        5800\nSwap:           2048           0        2048\n'); },
   ps(a, x) {
     const all = a.some(s => /^-?a?u?x$|^-?aux$|^-e|^-A|^-ef$/.test(s)), P = x.sh.procs;
     if (a.includes('-ef')) x.out('UID          PID CMD\n' + P.map(p => p.user.padEnd(8) + String(p.pid).padStart(8) + ' ' + p.cmd + '\n').join(''));
@@ -927,17 +935,19 @@ const CMDS = {
     if (a[0] === '-s') a = a.slice(2);
     const ids = a.filter(s => !/^-(\d+|[A-Z]+)$/.test(s));
     if (!ids.length) throw new Fail('usage: kill [-SIGNAL] PID');
-    for (const i of ids) {
+    for (let i of ids) {
+      if (i[0] === '%') i = String(x.sh.sys.jobs.find(j => j.n === +i.slice(1))?.pid ?? i);
       const p = x.sh.procs.find(p => p.pid === +i);
-      const why = !/^\d+$/.test(i) ? 'arguments must be process or job IDs' : !p ? 'No such process' : p.user !== 'penguin' ? 'Operation not permitted' : p.cmd === 'bash' ? 'that is the shell you are using' : '';
-      if (why) { x.err(`kill: (${i}) - ${why}\n`); x.code = 1; } else x.sh.procs = x.sh.procs.filter(q => q !== p);
+      const why = !/^\d+$/.test(i) ? 'arguments must be process or job IDs' : !p ? 'No such process' : p.user !== x.sh.user && x.sh.user !== 'root' ? 'Operation not permitted' : p.cmd === 'bash' ? 'that is the shell you are using' : '';
+      if (why) { x.err(`kill: (${i}) - ${why}\n`); x.code = 1; } else { x.sh.procs = x.sh.procs.filter(q => q !== p); x.sh.sys.jobs = x.sh.sys.jobs.filter(j => j.pid !== p.pid); }
     }
   },
   pkill(a, x) {
     const n = a.filter(s => s[0] !== '-')[0];
     if (!n) throw new Fail('no matching criteria specified', 2);
-    const r = toRe(n, true), hit = x.sh.procs.filter(p => p.user === 'penguin' && p.cmd !== 'bash' && r.test(p.cmd));
+    const r = toRe(n, true), hit = x.sh.procs.filter(p => (p.user === x.sh.user || x.sh.user === 'root') && p.cmd !== 'bash' && r.test(p.cmd));
     x.sh.procs = x.sh.procs.filter(p => !hit.includes(p));
+    x.sh.sys.jobs = x.sh.sys.jobs.filter(j => !hit.some(p => p.pid === j.pid));
     return hit.length ? 0 : 1;
   },
   killall(a, x) { if (CMDS.pkill(a.map(s => s[0] === '-' ? s : '^' + s), x)) throw new Fail(`${a[a.length - 1]}: no process found`); },
@@ -975,7 +985,7 @@ const CMDS = {
   },
   help(a, x) {
     if (a.length) return CMDS.man(a, x);
-    x.out('Commands with a manual page (type "man" and a name):\n' + Object.keys(MAN).sort(cmp).reduce((s, n, i) => s + n.padEnd(10) + (i % 6 === 5 ? '\n' : ''), '') + '\n\nGame commands: hint, answer, reset, next\nKeys: Tab completes names, Up and Down recall commands, Ctrl+L clears the screen.\n');
+    x.out('Commands with a manual page (type "man" and a name):\n' + Object.keys(MAN).sort(cmp).reduce((s, n, i) => s + n.padEnd(14) + (i % 5 === 4 ? '\n' : ''), '') + '\n\nGame commands: hint, answer, reset, next\nKeys: Tab completes names, Up and Down recall commands, Ctrl+L clears the screen.\n');
   },
 };
 CMDS['.'] = CMDS.source = (a, x) => { if (!a.length) throw new Fail('filename argument required', 2); return x.sh.runList(x.sh.read(a[0]), (fd, s) => (fd === 1 ? x.out : x.err)(s), x.tty); };
@@ -1359,7 +1369,7 @@ function tar(a, x) {
     sh.write(f.f, TAR + JSON.stringify(e));
     return;
   }
-  const d = sh.read(f.f);
+  const d = sh.read(f.f).replace(GZ, '');
   if (!d.startsWith(TAR)) throw new Fail('This does not look like a tar archive', 2);
   const at = f.C ? f.C + '/' : '';
   if (f.C && sh.get(f.C)?.t !== 'd') throw new Fail(`${f.C}: Cannot open: No such file or directory`, 2);

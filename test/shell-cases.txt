@@ -43,3 +43,16 @@ sed -i 's/one/ONE/' a.txt; cat a.txt; sed -i.bak '1d' a.txt; ls a*; ls d | tee l
 cat "my file.txt"; cat my\ file.txt; for_=1; echo $for_ # comment
 [ -f a.txt ] && echo file; test -d d && echo dir; [ 3 -gt 2 ] && echo gt; [ a = b ] || echo ne
 tar -czf t.tgz d; tar -tf t.tgz | sort; rm -r d; tar -xzf t.tgz; cat d/x.log; mkdir o; tar -xf t.tgz -C o; ls o
+
+split -l 2 b.txt; ls; cat xab; split -l 1 b.txt p_; ls p_*; split -b 5 a.txt q; cat qab
+shuf b.txt | sort; shuf -n 2 b.txt | wc -l; shuf -i 1-5 | sort; shuf -e z y | sort
+cmp a.txt b.txt; echo $?; cmp a.txt a.txt; echo $?; cmp c.csv n.txt
+gzip -k a.txt; ls a*; gunzip -c a.txt.gz; gzip b.txt; ls b*; gunzip b.txt.gz; cat b.txt; gzip -d a.txt.gz 2>/dev/null; echo $?; gzip c.csv; zcat c.csv.gz
+fold -w 4 a.txt; echo ABC | fold -w1; echo 'one two three' | fold -s -w 8
+truncate -s 3 a.txt; cat a.txt; echo; truncate -s 100M big; stat -c %s big; truncate -s 0 b.txt; wc -c < b.txt; truncate -s +5 n.txt; wc -c < n.txt
+date +%D; date +%F; date +%Y-%m-%d; date +%A_%B_%j | cut -d_ -f1,2; date %D 2>/dev/null; echo $?
+echo '17 * 24' | bc; echo '10/3' | bc; echo 'scale=2; 10/3' | bc; echo '1/4; scale=3; 1/4; 2^10; -7/2; (1+2)*3' | bc; echo '1.5*1.5; 10%3; 0.1+0.2; 5>3; sqrt(16); x=4; x*2' | bc
+zip -q z.zip a.txt b.txt; mkdir u; unzip -q z.zip -d u; ls u; cat u/a.txt; zip -qr y.zip d; rm -r d; unzip -q y.zip; cat d/e/y.log
+tr [:lower:] [:upper:] < a.txt; tr '[:punct:]' Z < c.csv; egrep 'one|six' a.txt 2>/dev/null; ls d/[xy]*; ls [a-c].*; touch file{1..3}; ls file[1-2]
+export A=1; printenv A; A=2; printenv A; echo 'export Q=9' > .rc; source ./.rc; echo $Q; . ./.rc; bash -c 'echo in $1' x y; sh -c 'echo sh'
+tar -czf t.tar.gz d; gunzip t.tar.gz; ls t*; tar -tf t.tar | sort

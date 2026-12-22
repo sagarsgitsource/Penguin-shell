@@ -17,7 +17,7 @@ for (const id of Object.keys(save.cards)) if (!byId(id)) delete save.cards[id];
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
 const touch = matchMedia('(pointer: coarse)').matches;
 
-let L, sh, won, help, mode = 'level', queue = [], scheduled = false, at = 0, draft = '', tab = 0;
+let ed = null, L, sh, won, help, mode = 'level', queue = [], scheduled = false, at = 0, draft = '', tab = 0;
 const solved = () => LEVELS.filter(l => save.done[l.id]);
 
 function say(text, cls = '') {
@@ -29,8 +29,8 @@ function say(text, cls = '') {
   while ($('log').childElementCount > 400) $('log').firstChild.remove();
 }
 const down = () => { $('scr').scrollTop = $('scr').scrollHeight; };
-const prompt = () => `penguin@floe:${sh.tilde(sh.cwd)}$ `;
-const focus = () => { if (!touch) $('cmd').focus({ preventScroll: true }); };
+const prompt = () => `${sh.user}@${sh.host}:${sh.tilde(sh.cwd)}${sh.user === 'root' ? '#' : '$'} `;
+const focus = () => { if (!touch && !ed) $('cmd').focus({ preventScroll: true }); };
 function tip(s) { $('tip').hidden = !s; $('tip').innerHTML = s ? md(s) : ''; }
 
 function status() {
@@ -93,6 +93,8 @@ function fresh() {
   sh = newShell(L);
   sh.hist = h;
   at = h.length;
+  closeEd();
+  sh.onedit = openEd;
   sh.onclear = () => { $('log').textContent = ''; };
   $('ps').textContent = prompt();
 }
@@ -102,7 +104,7 @@ function hint() { if (won || mode !== 'level') return; help = Math.min(help, 2);
 function answer() {
   if (won) return;
   help = 1;
-  tip(mode === 'level' ? `Type this yourself, it helps you remember: \`${L.sol}\`` : `It was \`${L.sol}\`. Type it now. It will come back in ten minutes.`);
+  tip(mode === 'level' ? `Type this yourself, it helps you remember: \`${L.sol}\`${L.ref || L.seq || L.id === 'less' ? '. ' + L.hint : ''}` : `It was \`${L.sol}\`. Type it now. It will come back in ten minutes.${L.ref || L.seq || L.id === 'less' ? ' ' + L.hint : ''}`);
   if (mode === 'review') { review.grade(L.id, false, Date.now()); scheduled = false; store(); status(); }
   focus();
 }
@@ -162,7 +164,7 @@ function enter(line) {
   const before = mark(), r = sh.run(line);
   for (const [fd, s] of r.log) say(s, fd === 2 ? 'e' : '');
   $('ps').textContent = prompt();
-  if (!won) {
+  if (!won && !ed) {
     const j = judge(L, r, sh);
     if (j.ok) win();
     else if (r.err) tip('Something went wrong. The message in the terminal says what.');
@@ -172,6 +174,65 @@ function enter(line) {
   }
   down();
 }
+
+// ---- full-screen programs: nano, vi and less ----
+function openEd(o) {
+  const path = o.path, vi = o.kind !== 'nano';
+  ed = { ...o, s: { t: o.text, saved: o.text, p: 0, m: vi ? 'n' : 'i', c: '', msg: '' } };
+  $('ed').hidden = false;
+  $('edt').textContent = `${o.kind === 'less' ? 'less' : o.kind}  ${path}`;
+  $('edk').innerHTML = ({ nano: [['Save', '^o', 'Ctrl+O'], ['Exit', '^x', 'Ctrl+X']], vi: [['i', 'i', 'type'], ['Esc', 'Escape', 'stop typing'], [':wq', ':wq', 'save, quit'], [':q!', ':q!', 'quit, no save']], less: [['/', '/', 'search'], ['n', 'n', 'next match'], ['Space', ' ', 'next page'], ['q', 'q', 'quit']] })[o.kind].map(([t, k, d]) => `<button type="button" data-k="${esc(k)}"><b>${esc(t)}</b> ${d}</button>`).join('');
+  draw();
+  $('edx').focus({ preventScroll: true });
+}
+function closeEd() { ed = null; $('ed').hidden = true; }
+function draw() {
+  const { s, kind } = ed, x = $('edx');
+  if (x.value !== s.t) x.value = s.t;
+  if (kind !== 'nano') {
+    x.setSelectionRange(s.p, s.m === 'i' ? s.p : Math.min(s.t.length, s.p + (s.find && s.t.startsWith(s.find, s.p) ? s.find.length : 1)));
+    if (s.m !== 'i') x.scrollTop = Math.max(0, (s.t.slice(0, s.p).split('\n').length - 5) * parseFloat(getComputedStyle(x).lineHeight));
+  }
+  $('edm').textContent = s.msg || (s.m === ':' || s.m === '/' ? s.m + s.c + '_' : kind === 'nano' ? (s.t === s.saved ? '' : 'Modified') : s.m === 'i' ? '-- INSERT --' : kind === 'less' ? 'Type / to search, q to quit' : 'Press i to type');
+}
+function saveEd() {
+  let t = ed.s.t;
+  if (t && !t.endsWith('\n')) t += '\n';
+  try { ed.save(t); ed.s.t = ed.s.saved = t; ed.s.msg = 'Saved'; return true; } catch (e) { ed.s.msg = e.message; ed.s.q = false; return false; }
+}
+function doneEd() {
+  closeEd();
+  $('ps').textContent = prompt();
+  if (!won) { const j = judge(L, { out: '', err: '', log: [] }, sh); if (j.ok) win(); else if (j.why) tip(j.why); }
+  down();
+  $('cmd').focus({ preventScroll: true });
+}
+function edKey(k) { // returns false when the text box should handle the key itself
+  const x = $('edx');
+  ed.s.t = x.value;
+  if (ed.kind === 'nano') {
+    if (ed.ask) { if (/^y$/i.test(k)) { ed.ask = false; if (saveEd()) return doneEd(); } else if (/^n$/i.test(k)) return doneEd(); else if (k === 'Escape') { ed.ask = false; ed.s.msg = ''; } draw(); return; }
+    if (k === '^o' || k === '^s') saveEd();
+    else if (k === '^x') { if (ed.s.t === ed.s.saved) return doneEd(); ed.ask = true; ed.s.msg = 'Save changes? Press Y for yes, N for no'; $('edk').insertAdjacentHTML('beforeend', '<button type="button" data-k="y">Yes</button><button type="button" data-k="n">No</button>'); }
+    else return false;
+    return draw();
+  }
+  if (ed.s.m === 'i') ed.s.p = x.selectionStart;
+  if (ed.s.m === 'i' && k !== 'Escape') return false;
+  ed.s = viKey(ed.s, k, ed.kind === 'less');
+  if (ed.s.w) saveEd();
+  if (ed.s.q) return doneEd();
+  draw();
+}
+$('edx').onkeydown = e => {
+  if (e.isComposing || /^(Shift|Control|Alt|Meta|Unidentified|Process)$/.test(e.key)) return;
+  if (e.ctrlKey || e.metaKey) { const k = e.key.toLowerCase(); if (ed.kind === 'nano' && 'oxs'.includes(k)) { e.preventDefault(); edKey('^' + k); } return; }
+  if (edKey(e.key) !== false) e.preventDefault();
+};
+$('edx').addEventListener('beforeinput', e => { if (ed && (ed.ask || ed.kind !== 'nano' && ed.s.m !== 'i')) { e.preventDefault(); for (const c of e.data || '') if (ed) edKey(c); if (ed && /Break|Paragraph/.test(e.inputType)) edKey('Enter'); } });
+$('edx').oninput = () => { ed.s.t = $('edx').value; ed.s.msg = ''; if (ed.kind !== 'nano') ed.s.p = $('edx').selectionStart; draw(); };
+$('edx').onclick = () => { if (ed.kind !== 'nano') { ed.s.p = $('edx').selectionStart; draw(); } };
+$('edk').onclick = e => { const k = e.target.closest('button')?.dataset.k; if (!k) return; if (k.length > 1 && k[0] === ':') { for (const c of ['Escape', ...k, 'Enter']) if (ed) edKey(c); } else edKey(k); if (ed) $('edx').focus({ preventScroll: true }); };
 
 $('f').onsubmit = e => { e.preventDefault(); const v = $('cmd').value; $('cmd').value = ''; enter(v); };
 function tabKey() {
@@ -216,6 +277,7 @@ document.addEventListener('click', e => {
   else if (b.dataset.c) { tab = +b.dataset.c; const l = CHAPTERS[tab].levels; queue = []; open(l.find(x => !save.done[x.id]) || l[0]); }
   else if (b.dataset.do) DO[b.dataset.do]();
   else if (b.dataset.man) {
+    if (ed) return;
     const c = 'man ' + b.dataset.man;
     say(prompt() + c);
     say(sh.run(c).out);

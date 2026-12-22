@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Penguin shell</title>
-<meta name="claude:search" content="A game for learning Linux commands by typing them, from ls and cd to grep, awk and scripts. Each challenge gives a task and a simulated bash terminal; a penguin hops across ice floes as tasks are solved. Learned commands return later as from-memory reviews, with a personal cheat sheet. Similar to cmdchallenge, a command line tutorial or bash practice.">
+<meta name="claude:search" content="A game for learning Linux commands by typing them, from ls and cd to grep, awk, vi, sudo, ssh, services, networking and scripts. Each challenge gives a task and a simulated bash terminal; a penguin hops across ice floes as tasks are solved. Learned commands return later as from-memory reviews, with a personal cheat sheet. Similar to cmdchallenge, a command line tutorial or bash practice.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
@@ -33,7 +33,7 @@ button:hover{background:#ffffff33}button.go{background:var(--coral);color:#2b100
 @keyframes hop{50%{transform:translateY(-34px)}}
 @media(prefers-reduced-motion:reduce){#pen{transition:none}#pen svg{animation:none!important}}
 
-nav{background:var(--deep)}.scroll{display:flex;gap:4px;overflow-x:auto;padding-block:8px;scrollbar-width:none}.scroll::-webkit-scrollbar{display:none}
+nav{background:var(--deep)}.scroll{display:flex;gap:4px;overflow-x:auto;padding-block:8px;scrollbar-width:thin;scrollbar-color:#4f8f97 transparent}
 nav button{flex:none;background:none;color:var(--soft);padding:6px 14px}nav button[aria-current=true]{background:var(--ice);color:var(--dark)}nav small{font-size:14px;margin-left:6px}
 .play{display:grid;gap:24px;padding-block:24px 40px}
 @media(min-width:900px){.play{grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:36px}}
@@ -45,7 +45,10 @@ nav button{flex:none;background:none;color:var(--soft);padding:6px 14px}nav butt
 #won code{background:#0b2a311a}#won pre{margin:0;background:var(--term);color:#dff;border-radius:10px;padding:12px 14px;font:400 15px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 #won button:not(.go){background:#0b2a311f}
 #won .fish{display:flex;gap:4px;align-items:center}#won .fish svg{width:38px;height:20px}
-#term{background:var(--term);border-radius:18px;border:8px solid #d5ebe9;box-shadow:0 10px 0 #06282f;display:flex;flex-direction:column;height:clamp(380px,56vh,560px);overflow:hidden;font:400 15px/1.55 var(--mono)}
+#ed{position:absolute;inset:0;background:var(--term);display:flex;flex-direction:column}#edt{background:var(--ice);color:var(--dark);padding:4px 14px;font-weight:600}
+#edx{flex:1;resize:none;border:0;outline:0;background:none;color:#fff;font:400 16px/1.5 var(--mono);padding:12px 14px;caret-color:var(--coral)}#edx::selection{background:#6fe0cf;color:#04191d}#edm{padding:4px 14px;color:#ffd9a0;min-height:32px}
+#edk{display:flex;flex-wrap:wrap;gap:6px;padding:6px 10px 10px}#edk button{font-size:14px;padding:6px 12px;border-radius:8px}
+#term{position:relative;background:var(--term);border-radius:18px;border:8px solid #d5ebe9;box-shadow:0 10px 0 #06282f;display:flex;flex-direction:column;height:clamp(380px,56vh,560px);overflow:hidden;font:400 15px/1.55 var(--mono)}
 #scr{flex:1;overflow:auto;padding:14px 16px;cursor:text}
 #log div{white-space:pre-wrap;overflow-wrap:anywhere}#log .e{color:#ffab8a}#log .g{color:#ffd9a0}
 .ps{color:#6fe0cf;font-weight:600;white-space:pre}
@@ -85,6 +88,7 @@ footer{padding-block:24px;color:var(--soft);font-size:15px;display:flex;flex-wra
 </section>
 <section id="term" aria-label="Practice terminal"><div id="scr"><div id="log" aria-live="polite"></div>
 <form id="f"><label class="ps" for="cmd" id="ps"></label><input id="cmd" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></form></div>
+<div id="ed" hidden><div id="edt"></div><textarea id="edx" aria-label="File text" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea><div id="edm" aria-live="polite"></div><div id="edk"></div></div>
 <div class="keys" id="keys"></div></section>
 </main>
 <section class="deep"><div class="in">
@@ -94,5 +98,5 @@ footer{padding-block:24px;color:var(--soft);font-size:15px;display:flex;flex-wra
 <input id="find" type="search" placeholder="Try: copy, delete, count" aria-label="Search commands"><div class="cards" id="ref"></div>
 </div></section>
 <footer class="in"><span>The terminal is simulated. Nothing you type here can touch your real files.</span><button id="wipe">Erase my progress</button></footer>
-<script src="shell.js"></script><script src="levels.js"></script><script src="review.js"></script><script src="game.js"></script>
+<script src="shell.js"></script><script src="system.js"></script><script src="editor.js"></script><script src="levels-more.js"></script><script src="levels.js"></script><script src="review.js"></script><script src="game.js"></script>
 </body></html>

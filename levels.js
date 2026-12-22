@@ -78,6 +78,7 @@ const CHAPTERS = [
     { id: 'script', t: 'Your own command', task: 'Write a script named `greet.sh` so that `./greet.sh Pip` prints `Hello Pip`, and it works for any name. Make it executable.', use: ['echo', 'chmod'], hint: 'Inside a script, `$1` is the first argument. Write it with single quotes so your shell leaves `$1` alone.', sol: "echo 'echo Hello $1' > greet.sh; chmod +x greet.sh", ck: (r, s) => { const n = s.get('greet.sh'); if (n?.t !== 'f' || !(n.m & 0o100)) return false; const t = new Shell({ 'greet.sh': [n.d, n.m] }); return t.run('./greet.sh Tuva').out === 'Hello Tuva\n' && t.run('./greet.sh Bo').out === 'Hello Bo\n'; }, alt: ["printf '#!/bin/bash\\necho \"Hello $1\"\\n' > greet.sh && chmod 755 greet.sh"], learn: 'You have now built a command of your own. Put it in a directory listed in `$PATH` and you can run it from anywhere.' },
   ] },
 ];
+for (const c of MORE) CHAPTERS.splice(CHAPTERS.findIndex(x => x.name === c.after) + 1, 0, c);
 const LEVELS = CHAPTERS.flatMap((c, ci) => c.levels.map((l, i) => Object.assign(l, { c: ci, i })));
 
 
@@ -109,9 +110,10 @@ const AGAIN = {
   private: { task: 'Make `diary.txt` readable and writable by you, and closed to everyone else.', files: { 'diary.txt': DIARY }, sol: 'chmod 600 diary.txt', ck: 'mode' },
   find: { task: 'List every `.log` file below this directory, at any depth.', files: { 'a.log': '1\n', 'x/b.log': '2\n', 'x/y/c.log': '3\n', 'x/log.txt': '4\n' }, sol: "find . -name '*.log'", ck: 'set' },
 };
+Object.assign(AGAIN, MORE_AGAIN);
 const reviewOf = l => AGAIN[l.id] ? { ...l, files: {}, ck: 'out', alt: [], ...AGAIN[l.id] } : l;
 
-const newShell = l => new Shell(l.files, l.procs?.map(p => ({ ...p })));
+const newShell = l => new Shell(l.files, l.procs?.map(p => ({ ...p })), l.sys?.());
 function snapshot(sh) {
   const m = new Map();
   walk(sh, HOME, (p, n) => { if (p !== HOME) m.set(p.slice(HOME.length + 1), n); });
@@ -123,7 +125,7 @@ const tidy = s => s.replace(/[ \t]+$/gm, '').replace(/\n+$/, '');
 function judge(l, r, sh) {
   const ck = l.ck || 'out';
   if (typeof ck === 'function') return { ok: ck(r, sh) };
-  const ref = newShell(l), want = ref.run(l.sol);
+  const ref = newShell(l), want = ref.run(l.ref || l.sol);
   if (ck === 'out') return { ok: tidy(r.out) === tidy(want.out) };
   if (ck === 'num') return { ok: /^\s*\d/.test(r.out) && lines(r.out).length === 1 && parseFloat(r.out) === parseFloat(want.out) };
   if (ck === 'set') { const f = s => lines(s).map(x => x.replace(/^\.\//, '').replace(HOME + '/', '')).sort().join('\n'); return { ok: f(r.out) === f(want.out) }; }
@@ -134,6 +136,7 @@ function judge(l, r, sh) {
     if (!m) return { ok: false, why: `\`${p}\` should exist, but it does not.` };
     if (m.t !== n.t) return { ok: false, why: `\`${p}\` is not the right kind of file.` };
     if (n.t === 'f' && tidy(m.d) !== tidy(n.d)) return { ok: false, why: `\`${p}\` does not have the right contents yet.` };
+    if (n.t === 'f' && size(m) !== size(n) && (n.sz || m.sz)) return { ok: false, why: `\`${p}\` is ${human(size(m))}, which is not the size we want.` };
     if (ck === 'mode' && m.m !== n.m) return { ok: false, why: `\`${p}\` has permissions ${m.m.toString(8)}, which is not what we want.` };
   }
   for (const p of B.keys()) if (!A.has(p)) return { ok: false, why: `\`${p}\` should not be here.` };
