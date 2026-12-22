@@ -1,0 +1,45 @@
+echo "a  b" c\ d 'e $HOME f' "x\"y"
+echo a{1,2,3}b {1..4} {c..a} {01..03} '{1,2}'
+echo *.txt d/*/*.log nomatch* "*.txt"
+echo $((2+3*4)) $((7/2)) $(echo hi | tr a-z A-Z) "$(printf 'a\nb')"
+X=5; echo "$X" '$X' ${X}y $Y.
+false && echo no || echo yes; true && echo ok
+false; echo $?
+ls; ls -a; ls d; ls -1 *.txt; ls -d d
+ls -R d
+cat a.txt b.txt | wc; wc a.txt; wc -l *.txt; wc -w < a.txt
+head -n 2 a.txt; tail -n 1 a.txt; tail -n +2 b.txt; head -n -1 b.txt; head -1 a.txt b.txt; head -c 5 a.txt
+grep o a.txt; grep -n o a.txt b.txt; grep -c e a.txt; grep -v one a.txt; grep -w one a.txt; grep -x three a.txt
+grep -ri error d; grep -rl ok d; grep -oE '[a-z]+' a.txt; grep -A1 one a.txt; grep 'fo\+' a.txt; grep -E '^(one|3)' b.txt
+grep -c zzz a.txt; echo $?
+grep '[[:digit:]]' b.txt; grep -F . a.txt; grep -B1 3 b.txt
+sort n.txt; sort -n n.txt; sort -rn n.txt; sort -nu n.txt; sort -t, -k3 -n c.csv; sort -t , -k 2,2 -k 1 c.csv 2>/dev/null | head -1; sort -t, -k3,3nr c.csv
+sort n.txt | uniq; sort n.txt | uniq -c; sort n.txt | uniq -d; sort n.txt | uniq -u
+cut -d, -f2 c.csv; cut -d , -f 1,3 c.csv; cut -c 2-3 a.txt; cut -d, -f2- c.csv
+tr a-z A-Z < a.txt; tr -d aeiou < a.txt; echo aabbcc | tr -s a-c; echo a-b | tr - _; echo 'a1b2' | tr -cd '[:digit:]'; echo
+sed 's/o/0/' a.txt; sed 's/o/0/g' a.txt; sed -n '2p' a.txt; sed '1d' a.txt; sed '/three/d' a.txt; sed -n '/one/,/three/p' a.txt; sed '$d' a.txt
+sed -E 's/(\w+) (\w+)/\2 \1/' a.txt; sed 's/.*/[&]/' a.txt; sed '2,3s/^/> /' a.txt; sed 's/\(on\)e/\1E/' a.txt; sed 2q b.txt; sed -n '$=' a.txt
+sed -e 's/a/b/' -e 's/b/c/' c.csv; sed '1i top' a.txt; sed '2a mid' a.txt; sed 's|one|1|;s/two/2/' a.txt; sed '2!d' a.txt; sed 's/e/E/2' b.txt
+awk '{print $1}' a.txt; awk -F, '{print $1, $3}' c.csv; awk 'NR==2' a.txt; awk '{print NF}' a.txt; awk 'END{print NR}' a.txt; awk '{print $NF}' a.txt
+awk -F, 'NR>1{s+=$3} END{print s, s/3}' c.csv; awk -F, '$2=="scout"{print $1}' c.csv; awk -F, '$3>10' c.csv; awk '/one/{print "x" $2}' a.txt
+awk -F, 'NR>1{t[$2]+=$3} END{for(k in t) print k, t[k]}' c.csv | sort; awk 'BEGIN{for(i=0;i<3;i++) printf "%d-", i; print ""}'
+awk '{ if ($1 ~ /^f/) print "f:", $0; else print length($0) }' a.txt; awk -F, -v OFS=: '{$1=$1; print}' c.csv; awk '{print toupper(substr($1,1,2))}' a.txt; awk '!s[$0]++' n.txt
+awk 'BEGIN{print 1==1.0, "a"<"b", 2^3, 7%4, -3+1, !0, (1,2) in x}' 2>/dev/null | head -0; awk '{gsub(/o/,"0"); print}' a.txt; awk 'NR>1 && NF>1 {print $2" "$3}' a.txt
+find . | sort; find . -name '*.log' | sort; find d -type d | sort; find . -maxdepth 1 -type f | sort; find . -empty; find d ! -name '*.log' | sort; find . -name '*.log' -o -name '*.csv' | sort
+find d -name '*.log' -exec wc -l {} \; | sort; find d -name '*.log' | sort | xargs cat; echo 1 2 3 | xargs -n1 echo n; printf 'a\nb\n' | xargs -I {} echo '<{}>'
+mkdir -p p/q/r; touch p/f; cp a.txt p; cp -r p s; mv p/f p/g; find p s | sort
+cp d e 2>/dev/null; echo $?; rm d 2>/dev/null; echo $?; rm -r d; ls; rmdir nope 2>/dev/null; echo $?
+cp -r d newd; ls newd; cp -r d newd; ls newd; mv newd/x.log newd/e; ls newd/e
+echo hi > o.txt; echo yo >> o.txt; cat o.txt; cat nofile 2> err.txt; wc -l < err.txt; cat nofile > /dev/null 2>&1; echo $?; ls nofile 2>/dev/null || echo none
+sort n.txt > n.txt; wc -c < n.txt
+ln -s d link; ls link; cat link/x.log; readlink link; rm link; ls d; ln -s nowhere bad; cat bad 2>/dev/null; echo $?
+chmod 640 a.txt; stat -c '%a %A' a.txt; chmod +x a.txt; stat -c %a a.txt; chmod go= a.txt; stat -c %a a.txt; chmod u-x,o+r a.txt; stat -c %a a.txt
+echo 'echo "got $1 of $#"' > s.sh; chmod +x s.sh; ./s.sh fish 2; bash s.sh; ./a.txt 2>/dev/null; echo $?
+cd d; pwd | tail -c 3; cd ..; cd d/e && ls; cd - > /dev/null; ls | head -2
+diff a.txt b.txt; echo $?; diff a.txt a.txt; echo $?
+paste -d: a.txt b.txt; seq 3 | paste -sd+; seq 2 2 8; seq 5 -2 1; seq 3 | tac; echo abc | rev; nl a.txt; cat -n a.txt
+basename /a/b.txt .txt; dirname /a/b.txt; printf '%s-%03d|%-5s|%.2f\n' a 7 b 3.14159; printf '%s\n' a b c; echo -e 'a\tb'; echo -n x; echo
+sed -i 's/one/ONE/' a.txt; cat a.txt; sed -i.bak '1d' a.txt; ls a*; ls d | tee l.txt | wc -l; echo z | tee -a l.txt; tail -1 l.txt
+cat "my file.txt"; cat my\ file.txt; for_=1; echo $for_ # comment
+[ -f a.txt ] && echo file; test -d d && echo dir; [ 3 -gt 2 ] && echo gt; [ a = b ] || echo ne
+tar -czf t.tgz d; tar -tf t.tgz | sort; rm -r d; tar -xzf t.tgz; cat d/x.log; mkdir o; tar -xf t.tgz -C o; ls o

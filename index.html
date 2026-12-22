@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Penguin shell</title>
+<meta name="claude:search" content="A game for learning Linux commands by typing them, from ls and cd to grep, awk and scripts. Each challenge gives a task and a simulated bash terminal; a penguin hops across ice floes as tasks are solved. Learned commands return later as from-memory reviews, with a personal cheat sheet. Similar to cmdchallenge, a command line tutorial or bash practice.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--sea:#0b4650;--deep:#07333b;--ink:#eefaf7;--soft:#b4d6d4;--ice:#e6f6f4;--dark:#0b2a31;--coral:#ff8a5c;--term:#04191d;--mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--sea);color:var(--ink);font:400 17px/1.5 Fredoka,"Trebuchet MS",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(32px,5vw,48px);line-height:1.05;font-weight:600}h2{font-size:clamp(24px,3vw,30px);line-height:1.15;font-weight:600}h3{font-size:18px;font-weight:600}
+.in{max-width:1240px;margin:auto;padding-inline:max(16px,3vw)}
+code{font:400 .88em var(--mono);background:#04191d99;border-radius:5px;padding:2px 6px;overflow-wrap:anywhere;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border:0;border-radius:12px;padding:8px 18px;background:#ffffff1f;font-weight:500}
+button:hover{background:#ffffff33}button.go{background:var(--coral);color:#2b1007}button.go:hover{background:#ffa37d}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}[hidden]{display:none!important}
+
+.scene{position:relative;height:clamp(250px,33vw,330px);overflow:hidden;color:var(--dark)}
+.scene>svg{position:absolute;inset:0;width:100%;height:100%}
+.top{position:relative;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding-top:18px}
+.top p{font-size:16px}.top button{background:var(--dark);color:#fff}.top button:hover{background:#174b56}.top button.go{background:#b8321b;color:#fff}
+#floes{position:absolute;bottom:10px;left:0;right:0}#floes .in{position:relative}
+#track{position:relative;display:flex}
+#track button{flex:1;height:64px;padding:0;background:none;border-radius:8px;display:grid;place-items:center;position:relative;color:var(--dark);font-weight:600;font-size:16px}
+#track svg{position:absolute;inset:0;width:100%;height:100%}#track span{position:relative;margin-top:-16px}
+#track .on span{opacity:0}
+#pen{position:absolute;width:76px;height:92px;bottom:36px;margin-left:-38px;transition:left .55s ease-in-out;pointer-events:none;z-index:2}
+#pen.hop svg{animation:hop .55s ease-out}#pen.yay svg{animation:hop .5s ease-out 3}#pen .up{display:none}#pen.yay .up{display:block}#pen.yay .dn{display:none}
+#pen svg{width:100%;height:100%;overflow:visible}
+@media(max-width:600px){#pen{width:50px;height:62px;margin-left:-25px;bottom:40px}}
+#scr,.keys{scrollbar-color:#2b5a63 transparent;scrollbar-width:thin}
+@keyframes hop{50%{transform:translateY(-34px)}}
+@media(prefers-reduced-motion:reduce){#pen{transition:none}#pen svg{animation:none!important}}
+
+nav{background:var(--deep)}.scroll{display:flex;gap:4px;overflow-x:auto;padding-block:8px;scrollbar-width:none}.scroll::-webkit-scrollbar{display:none}
+nav button{flex:none;background:none;color:var(--soft);padding:6px 14px}nav button[aria-current=true]{background:var(--ice);color:var(--dark)}nav small{font-size:14px;margin-left:6px}
+.play{display:grid;gap:24px;padding-block:24px 40px}
+@media(min-width:900px){.play{grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:36px}}
+#task{display:flex;flex-direction:column;gap:14px;align-items:flex-start}
+#what{font-size:19px;line-height:1.5}.row{display:flex;flex-wrap:wrap;gap:8px}
+.row .cmd,.keys button{font:600 15px var(--mono)}.lead{color:var(--soft);font-size:16px}
+#tip{background:#ffffff17;border-radius:12px;padding:12px 16px;width:100%}
+#won{background:var(--ice);color:var(--dark);border-radius:16px;padding:18px 20px;width:100%;display:grid;gap:12px}
+#won code{background:#0b2a311a}#won pre{margin:0;background:var(--term);color:#dff;border-radius:10px;padding:12px 14px;font:400 15px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+#won button:not(.go){background:#0b2a311f}
+#won .fish{display:flex;gap:4px;align-items:center}#won .fish svg{width:38px;height:20px}
+#term{background:var(--term);border-radius:18px;border:8px solid #d5ebe9;box-shadow:0 10px 0 #06282f;display:flex;flex-direction:column;height:clamp(380px,56vh,560px);overflow:hidden;font:400 15px/1.55 var(--mono)}
+#scr{flex:1;overflow:auto;padding:14px 16px;cursor:text}
+#log div{white-space:pre-wrap;overflow-wrap:anywhere}#log .e{color:#ffab8a}#log .g{color:#ffd9a0}
+.ps{color:#6fe0cf;font-weight:600;white-space:pre}
+form{display:flex}#cmd{flex:1;font:400 16px/1.5 var(--mono);background:none;border:0;padding:0;outline:0;caret-color:var(--coral);color:#fff}
+.keys{display:none;gap:4px;padding:6px;background:#0b2a31;overflow-x:auto}.keys button{flex:none;padding:6px 14px;border-radius:8px}
+@media(pointer:coarse){.keys{display:flex}}
+.deep{background:var(--deep);padding-block:40px}.deep>.in{display:grid;gap:18px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px 28px}
+.cards>div{border-top:1px solid #ffffff2b;padding-top:10px;display:grid;gap:4px;align-content:start}
+.cards code{background:none;padding:0;color:#8ff0df;font-size:15px}.cards p{font-size:16px;color:var(--soft)}
+.cards button{justify-self:start;background:none;padding:0;min-height:44px;font:600 17px var(--mono);color:#8ff0df;text-align:left}.cards button:hover{text-decoration:underline}
+#find{background:#04191d;border:2px solid #ffffff40;border-radius:12px;padding:9px 14px;width:min(100%,380px);font-size:16px}
+footer{padding-block:24px;color:var(--soft);font-size:15px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+</style></head><body>
+<header class="scene">
+<svg viewBox="0 0 1200 320" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#f59a86"/><stop offset="1" stop-color="#ffe0bd"/></linearGradient><linearGradient id="wat" x2="0" y2="1"><stop stop-color="#2c8790"/><stop offset="1" stop-color="#0b4650"/></linearGradient></defs>
+<path fill="url(#sky)" d="M0 0h1200v320H0z"/><circle cx="800" cy="168" r="58" fill="#fff3d6"/>
+<path fill="#eeb9a8" d="M0 190q90-50 170-34t130-30q70 10 130 48t190-6q80-44 150-10t170-26q120-20 260 38v60H0z"/>
+<path fill="#d9eceb" d="M0 214l60-52q30-18 62 0l40 24 54-62q22-18 50-2l66 78 60 22H0z"/><path fill="#a9d0d3" d="M122 162l40 24-22 38H90zM266 122l66 78 60 22H270l-24-52z"/>
+<path fill="#eaf7f5" d="M850 222l70-84q22-16 48 0l36 34 60-70q26-20 54 2l82 84v34z"/><path fill="#b3d7d9" d="M968 138l36 34-20 50h-50zM1118 104l82 84v34h-104l-14-60z"/>
+<path fill="url(#wat)" d="M0 220h1200v100H0z"/><path stroke="#ffe0bd" stroke-width="4" stroke-linecap="round" opacity=".7" d="M750 232h100M772 244h60M740 256h84M786 268h44"/>
+<path stroke="#7cc4c6" stroke-width="3" stroke-linecap="round" opacity=".6" d="M80 240h70M320 252h90M560 238h50M930 246h80M1080 262h60M200 270h50"/>
+<path fill="#0f5661" d="M540 224q4-22 26-22 18 0 22 14l20-8q-2 10-12 16z"/><circle cx="573" cy="211" r="2.5" fill="#fff"/>
+</svg>
+<div class="in top"><div><h1>Penguin shell</h1><p id="score"></p></div><button id="rev"></button></div>
+<div id="floes"><div class="in"><div id="track"></div></div></div>
+</header>
+<nav aria-label="Chapters"><div class="in scroll" id="tabs"></div></nav>
+<main class="in play">
+<section id="task" aria-live="polite">
+<p class="lead" id="where"></p><h2 id="name"></h2><p id="what"></p>
+<div id="help"><div class="row" id="use"></div></div>
+<p id="tip" hidden></p>
+<div id="won" hidden></div>
+<div class="row" id="acts"><button id="hint">Show a hint</button><button id="ans">Show the answer</button><button id="reset">Reset files</button></div>
+</section>
+<section id="term" aria-label="Practice terminal"><div id="scr"><div id="log" aria-live="polite"></div>
+<form id="f"><label class="ps" for="cmd" id="ps"></label><input id="cmd" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></form></div>
+<div class="keys" id="keys"></div></section>
+</main>
+<section class="deep"><div class="in">
+<h2>Commands you have learned</h2><p class="lead" id="none">Each challenge you solve adds its command here, so you can look it up later.</p>
+<div class="row"><button id="all" hidden>Practice what I know</button></div><div class="cards" id="mine"></div>
+<h2 style="margin-top:20px">Look up any command</h2>
+<input id="find" type="search" placeholder="Try: copy, delete, count" aria-label="Search commands"><div class="cards" id="ref"></div>
+</div></section>
+<footer class="in"><span>The terminal is simulated. Nothing you type here can touch your real files.</span><button id="wipe">Erase my progress</button></footer>
+<script src="shell.js"></script><script src="levels.js"></script><script src="review.js"></script><script src="game.js"></script>
+</body></html>
